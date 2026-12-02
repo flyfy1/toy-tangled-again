@@ -1,11 +1,12 @@
 // node --test test/  (Node 23+ strips the types). The designer's scramble (calc/calc.mjs, 2026-12-03) is ported
 // exactly (the PRNG candidates and the straight-segment count reproduce his run); since the lead's gate the game counts
 // crossings on the drawn curve, and the scramble accepts on that count. Seeds 0 to 9999 on every level were run on the
-// curve count on 2026-12-03 (/tmp/agent-tasks/toys-batch8/knot/full.mjs): no seed needed the fallback, 645 attempts
-// at worst (level 5, seed 4746).
+// curve count with the readability rule (no crossing under 15 degrees) on 2026-12-03
+// (/tmp/agent-tasks/toys-batch8/knot/full.mjs): no seed needed the fallback, 1718 attempts at worst (level 5, seed 9534,
+// 15 ms on a Mac).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AREA, KEEP_OUT, LEVELS, type Lv, MIN_EDGE, MIN_GAP, candidate, clampNode, count, countStraight, crosses, edgeContexts, edgePoly, frameOf, levelAfter, par, parseZ, pick, playSeed, rng, scramble, segDist, settle } from '../src/model.ts'
+import { AREA, KEEP_OUT, LEVELS, type Lv, MIN_EDGE, MIN_GAP, candidate, clampNode, count, countStraight, crosses, edgeContexts, edgePoly, frameOf, levelAfter, par, parseZ, pick, playSeed, readable, rng, scramble, segDist, settle } from '../src/model.ts'
 
 const LVS: Lv[] = [1, 2, 3, 4, 5]
 
@@ -35,7 +36,7 @@ test('the curve passes through every node and is what is counted', () => {
     const p = edgePoly(n, c)
     assert.deepEqual([p[0], p[1]], [...n[c.a]])
     assert.deepEqual([p[p.length - 2], p[p.length - 1]], [...n[c.b]])
-    assert.ok(p.length / 2 - 1 >= 8 && p.length / 2 - 1 <= 20)
+    assert.ok(p.length / 2 - 1 >= 8 && p.length / 2 - 1 <= 48)
   }
   const f = frameOf(3, n)
   assert.equal(count(3, n), f.cross.length)
@@ -66,11 +67,12 @@ test('level 3, seed 7: the reference layout (the designer\'s attempt 1), 9 cross
 })
 
 test('seeds 7 to 12: the drawn-curve counts (the designer\'s straight counts: L1 3,3,3,4,6,3; L2 6,6,8,12,9,6; L3 10,19,13,11,14,19; L4 14,24,16,29,17,26; L5 27,27,57,21,29,33)', () => {
-  const want: Record<Lv, number[]> = { 1: [3, 3, 3, 3, 6, 3], 2: [6, 6, 6, 12, 9, 6], 3: [9, 19, 10, 11, 12, 19], 4: [14, 23, 15, 29, 15, 22], 5: [28, 24, 56, 21, 31, 31] }
-  const tries: Record<Lv, number[]> = { 1: [1, 2, 4, 4, 0, 8], 2: [0, 7, 0, 4, 1, 3], 3: [1, 1, 0, 1, 1, 0], 4: [11, 0, 12, 11, 12, 5], 5: [66, 89, 78, 0, 5, 87] }
+  const want: Record<Lv, number[]> = { 1: [3, 3, 3, 3, 6, 3], 2: [6, 6, 6, 12, 9, 6], 3: [9, 19, 10, 9, 12, 19], 4: [14, 22, 15, 29, 15, 22], 5: [37, 24, 56, 21, 22, 39] }
+  // the attempt picked (the designer's: L1 1,2,4,4,0,8; L2 0,7,0,4,1,3; L3 1,1,0,1,1,0; L4 11,0,12,11,12,5;
+  // L5 66,89,78,0,5,87): later ones where a curve crossing grazes at under 15 degrees
+  const tries: Record<Lv, number[]> = { 1: [1, 2, 4, 4, 0, 8], 2: [0, 7, 0, 4, 1, 11], 3: [1, 1, 0, 4, 1, 0], 4: [11, 1, 12, 11, 12, 5], 5: [120, 89, 78, 0, 44, 463] }
   for (const lv of LVS) {
     assert.deepEqual([7, 8, 9, 10, 11, 12].map((s) => scramble(lv, s).x), want[lv], `level ${lv}`)
-    // the same attempts as the designer's run: the curve count picks the same layouts
     assert.deepEqual([7, 8, 9, 10, 11, 12].map((s) => scramble(lv, s).tries), tries[lv], `level ${lv}`)
   }
 })
@@ -83,6 +85,7 @@ test('seeds 1 to 50: every scramble meets its target on the curve and both spaci
       assert.equal(q.seed, s)
       assert.ok(q.x >= L.target, `level ${lv} seed ${s}: ${q.x}`)
       assert.equal(count(lv, q.n), q.x)
+      assert.ok(readable(frameOf(lv, q.n).cross), `level ${lv} seed ${s}: a grazing crossing`)
       for (let i = 0; i < q.n.length; i++)
         for (let j = i + 1; j < q.n.length; j++) assert.ok(Math.hypot(q.n[i][0] - q.n[j][0], q.n[i][1] - q.n[j][1]) >= MIN_GAP)
       for (let i = 0; i < q.n.length; i++) for (const [a, b] of L.e) if (a !== i && b !== i) assert.ok(segDist(q.n[i], q.n[a], q.n[b]) >= MIN_EDGE)

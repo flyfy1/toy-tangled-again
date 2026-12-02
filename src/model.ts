@@ -210,7 +210,9 @@ export function edgePoly(n: readonly Pt[], c: EdgeCtx, taut = 0, out: Poly = [])
   }
   const c1x = A[0] + mx0 / 3, c1y = A[1] + my0 / 3
   const c2x = B[0] - mx1 / 3, c2y = B[1] - my1 / 3
-  const steps = Math.max(8, Math.min(20, Math.round(L / 12)))
+  // about one piece per 7 px along the control polygon (which bounds the curve's length), so tight bends stay round
+  const poly = Math.hypot(c1x - A[0], c1y - A[1]) + Math.hypot(c2x - c1x, c2y - c1y) + Math.hypot(B[0] - c2x, B[1] - c2y)
+  const steps = Math.max(8, Math.min(48, Math.round(poly / 7)))
   out.length = 0
   for (let s = 0; s <= steps; s++) {
     const t = s / steps
@@ -227,7 +229,13 @@ export interface Crossing {
   j: number
   x: number
   y: number
+  sin: number
 }
+
+/** a scramble must start readable: no crossing at under 15 degrees (a grazing crossing hides which strand is on top).
+ *  A minimum distance between crossings was tried and dropped: on level 5 almost no candidate passes it. */
+export const MIN_X_SIN = Math.sin((15 * Math.PI) / 180)
+export const readable = (cross: readonly Crossing[]) => cross.every((c) => c.sin >= MIN_X_SIN)
 
 /** every point where two edges' curves cross. Edges that share a node meet there; that meeting is not a crossing
  *  (anything within 6 px of the shared node is ignored), but a loop of one past its neighbour is. */
@@ -268,7 +276,8 @@ export function curveCrossings(lv: Lv, n: readonly Pt[], polys: readonly Poly[])
           const x = ax + u * rx
           const y = ay + u * ry
           if (shared >= 0 && Math.hypot(x - n[shared][0], y - n[shared][1]) < 6) continue
-          out.push({ i, j, x, y })
+          // |sin| of the angle between the strands (a grazing crossing is hard to read)
+          out.push({ i, j, x, y, sin: Math.abs(den) / (Math.hypot(rx, ry) * Math.hypot(sx, sy)) })
         }
       }
     }
@@ -343,8 +352,9 @@ export function scrambleOnce(lv: Lv, seed: number): Scramble | null {
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     const out = candidate(lv, seed, tries)
     if (!spaced(out, e)) continue
-    const x = count(lv, out)
-    if (x >= target) return { seed, tries, x, n: out }
+    const f = frameOf(lv, out)
+    const x = f.cross.length
+    if (x >= target && readable(f.cross)) return { seed, tries, x, n: out }
   }
   return null
 }
