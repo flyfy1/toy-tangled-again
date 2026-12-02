@@ -401,17 +401,17 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     paintDots(g, frame)
   }
   function paintDots(g: CanvasRenderingContext2D, frame: Frame) {
-    // a 5 px dot with a soft halo to 10 px: the upper strand is redrawn across it (drawOvers), so the orange has to
+    // a 5 px dot with a soft halo to 7.5 px (wider merged neighbouring dots 10 to 20 px apart): the upper strand is redrawn across it (drawOvers), so the orange has to
     // show either side of a 5 px cable
     for (const c of frame.cross) {
-      const gr = g.createRadialGradient(c.dx, c.dy, 0, c.dx, c.dy, 10)
+      const gr = g.createRadialGradient(c.dx, c.dy, 0, c.dx, c.dy, 7.5)
       gr.addColorStop(0, '#F08A24')
-      gr.addColorStop(0.5, '#F08A24')
-      gr.addColorStop(0.7, 'rgba(240,138,36,0.55)')
+      gr.addColorStop(0.67, '#F08A24')
+      gr.addColorStop(0.8, 'rgba(240,138,36,0.6)')
       gr.addColorStop(1, 'rgba(240,138,36,0)')
       g.fillStyle = gr
       g.beginPath()
-      g.arc(c.dx, c.dy, 10, 0, Math.PI * 2)
+      g.arc(c.dx, c.dy, 7.5, 0, Math.PI * 2)
       g.fill()
     }
   }
@@ -662,8 +662,10 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
       hooks.onMove?.(countBefore, x)
       hooks.onCount?.(x, moves)
     } else {
-      // not a move: put it back exactly
+      // not a move: put it back exactly, and the count with it (a crossing may have flipped inside those 6 px)
       n[i] = [heldFrom[0], heldFrom[1]]
+      x = count(n, LEVELS[lv].e)
+      hooks.onCount?.(x, moves)
       if (role[i] === 'bud' && now - pressAt < 350) hooks.onBud?.()
     }
     if (x === 0) solve()
@@ -764,6 +766,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
         n = LEVELS[lv].n.map((q) => [q[0], q[1]])
         phaseAt = now - T.twang
         x = 0
+        moves = 7
         break
       case 'pocket':
         phase = 'beat'

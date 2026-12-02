@@ -417,6 +417,16 @@ export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Fr
       g.beginPath()
       g.arc(x.dx, x.dy, 15, 0, Math.PI * 2)
       g.clip()
+      if (L.braid) {
+        // a shadow on a dark cable does not show: cut a real 1.5 px gap either side, the steel shows through
+        g.globalCompositeOperation = 'destination-out'
+        g.lineCap = 'butt'
+        g.beginPath()
+        trace(g, extended(f, ctx, x.j, 18))
+        g.lineWidth = L.w + 3
+        g.stroke()
+        g.globalCompositeOperation = 'source-over'
+      }
       strokeBody(g, [extended(f, ctx, x.j, 18)], L, 0)
       g.restore()
     }
