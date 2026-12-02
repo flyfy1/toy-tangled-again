@@ -6,29 +6,21 @@
 // Four canvases: the bench (baked once per resize), the drop shadows, the cables and props, and the orange crossing
 // dots (pulsed by a CSS animation, so nothing is redrawn while the tangle sits still). The two live layers are redrawn
 // only while a node is held or something animates. A `?shot=` still is the real game at a scripted moment.
-import { LEVELS, type Lv, MOVE_PX, type Pt, atEdge, clampNode, count, levelAfter, par, pick, roles, scramble, settle, type Role } from './model'
-import { type EdgeCtx, type Frame, audit, drawCables, drawOvers, drawShadows, edgeContexts, frameOf, pathsOf } from './cable'
+import { BANK_A, BANK_AXIS, type EdgeCtx, type Frame, LEVELS, type Lv, MOVE_PX, PHONE_A, PHONE_AXIS, type Pt, atEdge, clampNode, count, edgeContexts, frameOf, levelAfter, par, pathsOf, pick, roles, scramble, settle, type Role } from './model'
+import { drawCables, drawOvers, drawShadows } from './cable'
 import { BEAD_X, BUD_R, BUD_STEM, LINT, PHONE, BANK, type Spr, bakeBank, bakeBud, bakeKeys, bakeLint, bakePhone, bakeTag, drawBead, drawBench, drawBoot, drawHousing, drawPlug, drawSplitter, drawStem, put } from './art'
 
 const Q = new URLSearchParams(location.search)
 const SHOT = Q.get('shot')
 const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** timings (ms) from the moment the count reaches 0 with no pointer down (spec section 3; the pocket starts 1.2 s after
- *  the solve so the next tangle is on screen in 2.6 s) */
-export const T = { wait: 400, glide: 500, pocketAt: 1200, out: 400, beat: 600, in: 400, twang: 320 }
+/** timings (ms) from the moment the count reaches 0 with no pointer down (spec section 3). The pocket starts 1.2 s
+ *  after the glide ends, so the straight cable stays in view (the lead, 2026-12-03: a 3.5 s cycle is fine). */
+export const T = { wait: 400, glide: 500, rest: 1200, out: 400, beat: 600, in: 400, twang: 320 }
 /** the bench slides off toward the bottom left, and the next tangle comes back from there */
 const SLIDE: Pt = [-330, 470]
 /** the glint that runs from the plug to the buds as the cable goes taut */
 const GLINT_MS = 300
-
-/** the phone at the top left: its port is node 10 and it lies below it, upside down, a little tilted (fully on the
- *  bench, clear of the stop strip and the counter) */
-const PHONE_A = Math.PI - 0.1
-/** the power bank at the bottom left: its port is node 13, the bank below it */
-const BANK_A = 0.12
-const PHONE_AXIS: Pt = [-Math.sin(PHONE_A), Math.cos(PHONE_A)]
-const BANK_AXIS: Pt = [Math.sin(BANK_A), -Math.cos(BANK_A)]
 
 export interface Level {
   lv: Lv
@@ -143,7 +135,6 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
   let moves = 0
   let phase: Phase = 'in'
   let phaseAt = performance.now()
-  let solvedAt = 0
   let held = -1
   let heldFrom: Pt = [0, 0]
   let grab: Pt = [0, 0]
@@ -172,11 +163,6 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     lv = l
     const q = scramble(l, seed)
     ctx = edgeContexts(l)
-    // the charging cable leaves the phone and enters the power bank along their ports' axes
-    for (const c of ctx) {
-      if (c.a === 10) c.t0 = PHONE_AXIS
-      if (c.b === 13) c.t1 = [-BANK_AXIS[0], -BANK_AXIS[1]]
-    }
     role = roles(l)
     n = q.n.map((p) => [p[0], p[1]])
     x = q.x
@@ -228,34 +214,42 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
 
   // ---------------------------------------------------------------- the picture at a moment
   /** where every node is drawn now, how taut the cable is and how much it rings */
-  function pose(): { p: readonly Pt[]; taut: number; ring: number; off: Pt } {
+  /** Where every node is drawn now, how much the cable rings after the snap, and (reduced motion) how visible the
+   *  bench's contents are: the solved cable fades in where the tangle fades out, and the pocket is a cross-fade. The
+   *  cable is never pulled to straight segments: the solved layout's own smooth curve is the straight earphones. */
+  function pose(): { p: readonly Pt[]; taut: number; ring: number; off: Pt; alpha: number } {
     const t = now
     let p: readonly Pt[] = n
-    let taut = 0
     let ring = 0
+    let alpha = 1
     let off: Pt = [0, 0]
     const solved = LEVELS[lv].n
     if (phase === 'glide' || shotGlide !== null) {
       const ms = shotGlide ?? t - phaseAt
       const u = clamp01(ms / T.glide)
-      const e = REDUCED ? u : settle(u)
-      p = n.map((q, i) => [q[0] + (solved[i][0] - q[0]) * e, q[1] + (solved[i][1] - q[1]) * e] as const)
-      taut = REDUCED ? u : clamp01(u * 1.6)
+      if (REDUCED) {
+        p = u < 0.5 ? n : solved
+        alpha = Math.abs(1 - 2 * u)
+      } else {
+        const e = settle(u)
+        p = n.map((q, i) => [q[0] + (solved[i][0] - q[0]) * e, q[1] + (solved[i][1] - q[1]) * e] as const)
+      }
       if (shotGlide !== null && shotGlide > T.glide) ring = Math.max(0, shotGlide - T.glide)
     } else if (phase === 'done') {
       p = solved
-      taut = 1
       ring = t - phaseAt
     } else if (phase === 'out') {
       p = solved
-      taut = 1
-      const u = easeIn(clamp01((t - phaseAt) / T.out))
-      off = [SLIDE[0] * u, SLIDE[1] * u]
+      const u = clamp01((t - phaseAt) / T.out)
+      if (REDUCED) alpha = 1 - u
+      else off = [SLIDE[0] * easeIn(u), SLIDE[1] * easeIn(u)]
     } else if (phase === 'beat') {
-      off = [SLIDE[0] * 2, SLIDE[1] * 2]
+      if (REDUCED) alpha = 0
+      else off = [SLIDE[0] * 2, SLIDE[1] * 2]
     } else if (phase === 'in') {
-      const u = easeOut(clamp01((t - phaseAt) / T.in))
-      off = [SLIDE[0] * (1 - u), SLIDE[1] * (1 - u)]
+      const u = clamp01((t - phaseAt) / T.in)
+      if (REDUCED) alpha = u
+      else off = [SLIDE[0] * (1 - easeOut(u)), SLIDE[1] * (1 - easeOut(u))]
     }
     if (wiggle) {
       const w = t - wiggle.at
@@ -266,17 +260,20 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
       }
     }
     if (off[0] || off[1]) p = p.map((q) => [q[0] + off[0], q[1] + off[1]] as const)
-    return { p, taut, ring: REDUCED ? 0 : ring, off }
+    return { p, taut: 0, ring: REDUCED ? 0 : ring, off, alpha }
   }
 
   function draw() {
     const P = pose()
     const geomChanged = dirty || phase !== 'play' || held >= 0 || !!wiggle
     if (geomChanged || !frame) {
-      frame = frameOf(lv, P.p, ctx, P.taut, frame ?? undefined)
+      frame = frameOf(lv, P.p, P.taut, frame ?? undefined)
       if (P.ring > 0 && P.ring < T.twang) twang(frame, P.ring)
     }
     dirty = false
+    // reduced motion: fades instead of the glide and the slide
+    const op = P.alpha >= 1 ? '' : String(P.alpha)
+    if (live.c.style.opacity !== op) live.c.style.opacity = shade.c.style.opacity = op
     const sg = shade.g
     const cg = live.g
     sg.setTransform(1, 0, 0, 1, 0, 0)
@@ -401,17 +398,17 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     paintDots(g, frame)
   }
   function paintDots(g: CanvasRenderingContext2D, frame: Frame) {
-    // a 5 px dot with a soft halo to 7.5 px (wider merged neighbouring dots 10 to 20 px apart): the upper strand is redrawn across it (drawOvers), so the orange has to
-    // show either side of a 5 px cable
+    // a soft warm glow ring round each crossing (the lead's gate: not a game-UI dot). Its canvas pulses between 30%
+    // and 40% (index.css); the upper strand is redrawn across it (drawOvers), so it glows under the crossing
     for (const c of frame.cross) {
-      const gr = g.createRadialGradient(c.dx, c.dy, 0, c.dx, c.dy, 7.5)
-      gr.addColorStop(0, '#F08A24')
-      gr.addColorStop(0.67, '#F08A24')
-      gr.addColorStop(0.8, 'rgba(240,138,36,0.6)')
+      const gr = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, 10)
+      gr.addColorStop(0, 'rgba(240,138,36,0.35)')
+      gr.addColorStop(0.45, 'rgba(240,138,36,1)')
+      gr.addColorStop(0.65, 'rgba(240,138,36,0.85)')
       gr.addColorStop(1, 'rgba(240,138,36,0)')
       g.fillStyle = gr
       g.beginPath()
-      g.arc(c.dx, c.dy, 7.5, 0, Math.PI * 2)
+      g.arc(c.x, c.y, 10, 0, Math.PI * 2)
       g.fill()
     }
   }
@@ -564,7 +561,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
         break
       case 'done':
         if (pocketHeld) pocketFree = Math.max(pocketFree, now + 300)
-        else if (now - solvedAt >= T.pocketAt && now >= pocketFree) go('out')
+        else if (now - phaseAt >= T.rest && now >= pocketFree) go('out')
         break
       case 'out':
         if (since >= T.out) {
@@ -642,7 +639,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
       edgeSent = true
       hooks.onEdge?.()
     }
-    const nx = count(n, LEVELS[lv].e)
+    const nx = count(lv, n)
     if (nx !== x) {
       x = nx
       hooks.onCount?.(x, moves)
@@ -664,7 +661,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     } else {
       // not a move: put it back exactly, and the count with it (a crossing may have flipped inside those 6 px)
       n[i] = [heldFrom[0], heldFrom[1]]
-      x = count(n, LEVELS[lv].e)
+      x = count(lv, n)
       hooks.onCount?.(x, moves)
       if (role[i] === 'bud' && now - pressAt < 350) hooks.onBud?.()
     }
@@ -673,7 +670,6 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     wake()
   }
   function solve() {
-    solvedAt = now
     pocketFree = 0
     go('wait')
     hooks.onSolved?.(level, moves, Math.round(now - levelShownAt))
@@ -723,7 +719,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     }
     const out = mk2()
     const cab = mk2()
-    const f = frameOf(lv, p, ctx, 0)
+    const f = frameOf(lv, p)
     drawBench(out.g, cx - w / 2, cx + w / 2, Math.max(844, cy + h / 2))
     drawShadows(out.g, lv, f)
     drawProps(cab.g, p)
@@ -750,7 +746,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
         const i = Number(Q.get('node') ?? 4)
         held = i
         n[i] = clampNode(n[i][0] - 25, n[i][1] - 95)
-        x = count(n, LEVELS[lv].e)
+        x = count(lv, n)
         moves = 3
         break
       }
@@ -805,9 +801,8 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     solved: () => LEVELS[lv].n,
     count: () => x,
     phase: () => phase,
-    /** drawn against counted: counted crossings whose curves do not cross near the dot (fallback), and curve
-     *  crossings between edges with no counted crossing (extra) */
-    audit: () => (frame ? audit(lv, frame) : null),
+    /** the crossings as drawn (and counted) */
+    dots: () => frame?.cross.map((c) => [Math.round(c.x), Math.round(c.y)]) ?? [],
   }
   hooks.onReady()
 

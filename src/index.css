@@ -53,10 +53,11 @@ body.about-open #about {
   background: rgba(255,255,255,0.12); color: #fff; font-size: 1rem; cursor: pointer;
 }
 
-/* the crossing dots: 60% to 80% once a second, on their own canvas (nothing is redrawn while the tangle sits still) */
-@keyframes knot-pulse { from { opacity: 0.6; } to { opacity: 0.8; } }
+/* the crossing glows: half the spec's 60% to 80% (the lead's gate: a soft warm glow, not game UI), once a second, on
+   their own canvas (nothing is redrawn while the tangle sits still) */
+@keyframes knot-pulse { from { opacity: 0.3; } to { opacity: 0.4; } }
 .knot-dots { animation: knot-pulse 500ms ease-in-out infinite alternate; }
-.knot-dots-still { opacity: 0.7; }
+.knot-dots-still { opacity: 0.35; }
 
 /* the line under the counter: fades in, stays, fades out over its own duration */
 @keyframes knot-fade { 0% { opacity: 0; transform: translateY(4px); } 8% { opacity: 1; transform: translateY(0); } 86% { opacity: 1; } 100% { opacity: 0; } }
@@ -72,5 +73,5 @@ body.about-open #about {
 
 @media (prefers-reduced-motion: reduce) {
   .knot-line, .knot-stop, .knot-flash { animation-name: none; }
-  .knot-dots { animation: none; opacity: 0.7; }
+  .knot-dots { animation: none; opacity: 0.35; }
 }

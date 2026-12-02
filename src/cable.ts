@@ -1,202 +1,7 @@
-// The cables: a smooth curve through the nodes (Catmull-Rom, tension 0.5, its tangents scaled by the chord lengths so
-// a short edge next to a long one does not loop), sampled to polylines; and their strokes. Crossings are counted on the
-// straight segments (model.ts); the over/under is drawn where the curves actually cross, nearest the counted point.
-import { type Crossing, type Edge, LEVELS, type Lv, type Pt, crossings, edgeCable } from './model'
+// The cables' strokes. The geometry (the smooth curve through the nodes, flattened, and every crossing on it) is the
+// model's (model.ts frameOf), so the count, the dots and the over and under are exactly what is drawn.
+import { type Crossing, type EdgeCtx, type Frame, LEVELS, type Lv, type Poly, type Pt, edgeCable } from './model'
 import type { G } from './art'
-
-export type Poly = number[] // x0, y0, x1, y1, …
-
-/** each cable as paths of node indices (a closed path repeats its first node at the end) */
-export function pathsOf(lv: Lv): number[][] {
-  if (lv === 1) return [[0, 1, 2, 3, 4, 5]]
-  if (lv === 2) return [[0, 1, 2, 3, 4, 5], [3, 6, 7]]
-  const p = [[0, 1, 2, 3, 4, 5, 6], [3, 7, 8, 9]]
-  if (lv >= 4) p.push([10, 11, 12, 13])
-  if (lv === 5) p.push([14, 15, 16, 17, 14])
-  return p
-}
-
-/** for each edge: the node before its first end and after its second along its path (-1 at an open end) */
-export interface EdgeCtx {
-  a: number
-  b: number
-  prev: number
-  next: number
-  /** the edges continuing the cable before a and after b (-1 at an end) */
-  ePrev: number
-  eNext: number
-  /** a fixed unit tangent at a (leaving a port) or at b (entering one), for the pinned ends */
-  t0?: Pt
-  t1?: Pt
-}
-
-export function edgeContexts(lv: Lv): EdgeCtx[] {
-  const E = LEVELS[lv].e
-  const find = (a: number, b: number) => E.findIndex(([x, y]) => (x === a && y === b) || (x === b && y === a))
-  const out: EdgeCtx[] = E.map(([a, b]) => ({ a, b, prev: -1, next: -1, ePrev: -1, eNext: -1 }))
-  for (const path of pathsOf(lv)) {
-    const closed = path[0] === path[path.length - 1]
-    // the branch [3, 7, 8, 9] leaves the splitter in the direction the stem comes in: its "previous" node is 2
-    const branchPrev = path[0] === 3 ? 2 : -1
-    for (let i = 0; i + 1 < path.length; i++) {
-      const a = path[i]
-      const b = path[i + 1]
-      const k = find(a, b)
-      const ctx = out[k]
-      // orient the context along the path
-      ctx.a = a
-      ctx.b = b
-      ctx.prev = i > 0 ? path[i - 1] : closed ? path[path.length - 2] : branchPrev
-      ctx.next = i + 2 < path.length ? path[i + 2] : closed ? path[1] : -1
-      ctx.ePrev = ctx.prev >= 0 && i > 0 ? find(ctx.prev, a) : closed ? find(path[path.length - 2], a) : -1
-      ctx.eNext = ctx.next >= 0 ? find(b, ctx.next) : -1
-    }
-  }
-  return out
-}
-
-/** how much of the Catmull-Rom tangent is used (1 = the spec's tension 0.5), and the longest control arm in px. With
- *  no cap, long edges next to sharp turns bulge far from the straight segments the crossings are counted on, and a
- *  quarter of the dots landed beside the drawn crossings (README 8: flatten the curve before changing the model).
- *  Capping the arm at 24 px keeps the bends round and the long runs on their segments: over seeds 1 to 300 on levels
- *  3 to 5, 0.1 to 0.3% of the dots fall back to the counted point (audit in /tmp/agent-tasks/toys-batch8/knot). */
-export let CURVE = 1
-export let ARM = 24
-/** for the audit script (drawn against counted crossings over many seeds) */
-export const setCurve = (c: number, arm = 24) => {
-  CURVE = c
-  ARM = arm
-}
-
-/** the curve of one edge, from ctx.a to ctx.b; `taut` 0 is the full curve, 1 a straight segment */
-export function edgePoly(n: readonly Pt[], c: EdgeCtx, taut: number, out: Poly = []): Poly {
-  const A = n[c.a]
-  const B = n[c.b]
-  const L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1
-  const k = CURVE * (1 - taut)
-  let mx0 = 0, my0 = 0, mx1 = 0, my1 = 0
-  if (c.t0) {
-    mx0 = c.t0[0] * L * 0.9 * k
-    my0 = c.t0[1] * L * 0.9 * k
-  } else if (c.prev >= 0) {
-    const P = n[c.prev]
-    const lp = Math.hypot(A[0] - P[0], A[1] - P[1]) || 1
-    const f = (k * L) / (lp + L)
-    mx0 = (B[0] - P[0]) * f
-    my0 = (B[1] - P[1]) * f
-  } else {
-    mx0 = (B[0] - A[0]) * 0.5 * k
-    my0 = (B[1] - A[1]) * 0.5 * k
-  }
-  if (c.t1) {
-    mx1 = c.t1[0] * L * 0.9 * k
-    my1 = c.t1[1] * L * 0.9 * k
-  } else if (c.next >= 0) {
-    const N = n[c.next]
-    const ln = Math.hypot(N[0] - B[0], N[1] - B[1]) || 1
-    const f = (k * L) / (ln + L)
-    mx1 = (N[0] - A[0]) * f
-    my1 = (N[1] - A[1]) * f
-  } else {
-    mx1 = (B[0] - A[0]) * 0.5 * k
-    my1 = (B[1] - A[1]) * 0.5 * k
-  }
-  // the bend stays near the node: a control arm (a third of the tangent) is at most ARM px, so a long edge runs
-  // nearly straight between round bends instead of bulging away from its segment
-  const m0 = Math.hypot(mx0, my0) / 3
-  if (m0 > ARM) {
-    mx0 *= ARM / m0
-    my0 *= ARM / m0
-  }
-  const m1 = Math.hypot(mx1, my1) / 3
-  if (m1 > ARM) {
-    mx1 *= ARM / m1
-    my1 *= ARM / m1
-  }
-  // Hermite to Bezier: control points a third of the tangent along
-  const c1x = A[0] + mx0 / 3, c1y = A[1] + my0 / 3
-  const c2x = B[0] - mx1 / 3, c2y = B[1] - my1 / 3
-  const steps = Math.max(6, Math.min(28, Math.round(L / 6)))
-  out.length = 0
-  for (let s = 0; s <= steps; s++) {
-    const t = s / steps
-    const u = 1 - t
-    const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t
-    out.push(w0 * A[0] + w1 * c1x + w2 * c2x + w3 * B[0], w0 * A[1] + w1 * c1y + w2 * c2y + w3 * B[1])
-  }
-  return out
-}
-
-/** where two polylines cross, nearest (px, py); null if they do not */
-export function polyCross(p: Poly, q: Poly, px: number, py: number): [number, number] | null {
-  let best: [number, number] | null = null
-  let bd = Infinity
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3]
-    const minx = Math.min(ax, bx), maxx = Math.max(ax, bx), miny = Math.min(ay, by), maxy = Math.max(ay, by)
-    for (let j = 0; j + 3 < q.length; j += 2) {
-      const cx = q[j], cy = q[j + 1], dx = q[j + 2], dy = q[j + 3]
-      if (Math.max(cx, dx) < minx || Math.min(cx, dx) > maxx || Math.max(cy, dy) < miny || Math.min(cy, dy) > maxy) continue
-      const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy
-      const den = rx * sy - ry * sx
-      if (!den) continue
-      const t = ((cx - ax) * sy - (cy - ay) * sx) / den
-      const u = ((cx - ax) * ry - (cy - ay) * rx) / den
-      if (t < 0 || t > 1 || u < 0 || u > 1) continue
-      const x = ax + t * rx, y = ay + t * ry
-      const d = (x - px) ** 2 + (y - py) ** 2
-      if (d < bd) {
-        bd = d
-        best = [x, y]
-      }
-    }
-  }
-  return best
-}
-
-export interface Drawn extends Crossing {
-  /** where the curves cross (the over/under and the dot), else the counted point */
-  dx: number
-  dy: number
-}
-
-export interface Frame {
-  polys: Poly[]
-  cross: Drawn[]
-}
-
-/** the geometry of a frame: every edge's curve, the counted crossings, where each is drawn */
-export function frameOf(lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], taut: number, prev?: Frame): Frame {
-  const E: readonly Edge[] = LEVELS[lv].e
-  const polys = ctx.map((c, k) => edgePoly(n, c, taut, prev?.polys[k]))
-  const cross = crossings(n, E).map((c) => {
-    const at = polyCross(polys[c.i], polys[c.j], c.x, c.y)
-    // the curve crossing is used only if it is plainly the same one
-    const near = at && Math.hypot(at[0] - c.x, at[1] - c.y) < 60
-    return { ...c, dx: near ? at[0] : c.x, dy: near ? at[1] : c.y }
-  })
-  return { polys, cross }
-}
-
-/** for the stills: counted crossings drawn at the straight-segment point because the curves do not cross near it, and
- *  pairs of edges whose curves cross although nothing is counted (a visible crossing with no dot) */
-export function audit(lv: Lv, f: Frame): { counted: number; fallback: number; extra: number[][] } {
-  const E = LEVELS[lv].e
-  const fallback = f.cross.filter((c) => c.dx === c.x && c.dy === c.y).length
-  const counted = new Set(f.cross.map((c) => `${c.i}-${c.j}`))
-  const extra: number[][] = []
-  for (let i = 0; i < E.length; i++)
-    for (let j = i + 1; j < E.length; j++) {
-      const [a, b] = E[i]
-      const [c, d] = E[j]
-      if (a === c || a === d || b === c || b === d || counted.has(`${i}-${j}`)) continue
-      const at = polyCross(f.polys[i], f.polys[j], 0, 0)
-      if (at) extra.push([i, j, Math.round(at[0]), Math.round(at[1])])
-    }
-  return { counted: f.cross.length, fallback, extra }
-}
-
-// ---------------------------------------------------------------- strokes
 
 export interface CableLook {
   w: number
@@ -219,12 +24,12 @@ const trace = (g: G, p: Poly, dx = 0, dy = 0) => {
   for (let i = 2; i < p.length; i += 2) g.lineTo(p[i] + dx, p[i + 1] + dy)
 }
 
-/** a polyline of edge k extended into the neighbouring edges by `ext` px at both ends, so a local redraw joins */
-function extended(f: Frame, ctx: EdgeCtx[], k: number, ext: number): Poly {
+/** edge k's curve extended into its neighbours by `ext` px at both ends, so a local redraw joins the cable smoothly;
+ *  never into edge `skip` (the lower strand of a loop past a neighbour must stay under) */
+function extended(f: Frame, ctx: EdgeCtx[], k: number, ext: number, skip = -1): Poly {
   const c = ctx[k]
   const out: number[] = []
   const take = (p: Poly, fromEnd: boolean) => {
-    // the part of p within ext px (along the curve) of its end that touches edge k
     const pts: number[] = []
     let acc = 0
     if (fromEnd) {
@@ -240,20 +45,17 @@ function extended(f: Frame, ctx: EdgeCtx[], k: number, ext: number): Poly {
     }
     return pts
   }
-  // the previous edge, oriented so its end is at c.a
-  if (c.ePrev >= 0) {
+  if (c.ePrev >= 0 && c.ePrev !== skip) {
     const pc = ctx[c.ePrev]
     const pp = f.polys[c.ePrev]
     if (pc.b === c.a) out.push(...take(pp, true).slice(0, -2))
     else if (pc.a === c.a) {
       const s = take(pp, false)
-      const rev: number[] = []
-      for (let i = s.length - 2; i >= 2; i -= 2) rev.push(s[i], s[i + 1])
-      out.push(...rev)
+      for (let i = s.length - 2; i >= 2; i -= 2) out.push(s[i], s[i + 1])
     }
   }
   out.push(...f.polys[k])
-  if (c.eNext >= 0) {
+  if (c.eNext >= 0 && c.eNext !== skip) {
     const nc = ctx[c.eNext]
     const np = f.polys[c.eNext]
     if (nc.a === c.b) out.push(...take(np, false).slice(2))
@@ -346,13 +148,6 @@ export interface DrawOpts {
   plug: boolean
 }
 
-/**
- * All the cables of a frame, with over and under. Per cable, in order (white, charging, ring):
- *  1. the gaps that this cable's strands cut into earlier cables at their crossings (a shadow band, source-atop);
- *  2. the cable's strokes, whole;
- *  3. its own crossings: the shadow band on the lower strand, then the upper strand redrawn inside a small circle.
- * The drop shadows are on the layer below (drawShadows), so the shadow bands here darken only cable and props.
- */
 function groupsOf(lv: Lv): number[][] {
   const groups: number[][] = [[], [], []]
   for (let k = 0; k < LEVELS[lv].e.length; k++) groups[edgeCable(lv, k)].push(k)
@@ -361,13 +156,13 @@ function groupsOf(lv: Lv): number[][] {
 
 /** the drop shadows, on their own layer under the cables: a soft contact shadow close in, and the 3 px drop at 30%
  *  black (one stroke per cable and pass, so overlapping parts do not darken twice) */
-export function drawShadows(g: G, lv: Lv, f: Frame, lift = 0) {
+export function drawShadows(g: G, lv: Lv, f: Frame) {
   const groups = groupsOf(lv)
   g.lineCap = 'round'
   g.lineJoin = 'round'
   for (const [dx, dy, extra, a] of [
-    [1.2 + lift, 1.6 + lift, 2.6, 0.14],
-    [3 + lift, 3 + lift, 0, 0.3],
+    [1.2, 1.6, 2.6, 0.14],
+    [3, 3, 0, 0.3],
   ] as const) {
     for (let c = 0; c < 3; c++) {
       if (!groups[c].length) continue
@@ -380,6 +175,13 @@ export function drawShadows(g: G, lv: Lv, f: Frame, lift = 0) {
   }
 }
 
+/**
+ * All the cables of a frame, with over and under. Per cable, in order (white, charging, ring):
+ *  1. the gaps that this cable's strands cut into earlier cables at their crossings (a shadow band, source-atop);
+ *  2. the cable's strokes, whole;
+ *  3. its own crossings: the shadow band on the lower strand, then the upper strand redrawn inside a small circle.
+ * The drop shadows are on the layer below (drawShadows), so the shadow bands here darken only cable and props.
+ */
 export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Frame, o: DrawOpts) {
   const E = LEVELS[lv].e
   const groups = groupsOf(lv)
@@ -394,8 +196,7 @@ export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Fr
     strokeBody(g, ks.map((k) => f.polys[k]), L, 0)
     if (c === 0 && o.plug) {
       g.beginPath()
-      const p = nearPlug(f.polys[0])
-      trace(g, p)
+      trace(g, nearPlug(f.polys[0]))
       g.strokeStyle = 'rgba(214,200,150,0.55)'
       g.lineWidth = L.w - 1.7
       g.lineCap = 'butt'
@@ -415,49 +216,48 @@ export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Fr
       // a little wider than the gap's circle, so its soft edge is covered on the upper strand
       g.save()
       g.beginPath()
-      g.arc(x.dx, x.dy, 15, 0, Math.PI * 2)
+      g.arc(x.x, x.y, 15, 0, Math.PI * 2)
       g.clip()
+      const up = extended(f, ctx, x.j, 18, x.i)
       if (L.braid) {
         // a shadow on a dark cable does not show: cut a real 1.5 px gap either side, the steel shows through
         g.globalCompositeOperation = 'destination-out'
         g.lineCap = 'butt'
         g.beginPath()
-        trace(g, extended(f, ctx, x.j, 18))
+        trace(g, up)
         g.lineWidth = L.w + 3
         g.stroke()
         g.globalCompositeOperation = 'source-over'
       }
-      strokeBody(g, [extended(f, ctx, x.j, 18)], L, 0)
+      strokeBody(g, [up], L, 0)
       g.restore()
     }
   }
 }
 
-/** above the orange dots: the upper strand again through each dot, so the dot glows under it and the over and under
- *  stays readable with the dot on */
+/** above the crossing glows: the upper strand again through each one, so the glow sits under it */
 export function drawOvers(g: G, lv: Lv, ctx: EdgeCtx[], f: Frame) {
   for (const x of f.cross.slice().sort((a, b) => a.j - b.j)) {
     g.save()
     g.beginPath()
-    g.arc(x.dx, x.dy, 9, 0, Math.PI * 2)
+    g.arc(x.x, x.y, 10, 0, Math.PI * 2)
     g.clip()
-    strokeBody(g, [extended(f, ctx, x.j, 12)], lookOf(edgeCable(lv, x.j)), 0)
+    strokeBody(g, [extended(f, ctx, x.j, 12, x.i)], lookOf(edgeCable(lv, x.j)), 0)
     g.restore()
   }
 }
 
-/** the shadow the upper strand casts on the lower one: a band 2 px wider than the cable either side, darkening only
- *  what is already drawn (source-atop), offset a little down and right */
-function gap(g: G, f: Frame, ctx: EdgeCtx[], x: Drawn, L: CableLook) {
+/** the shadow the upper strand casts on the lower one, darkening only what is already drawn (source-atop): a soft
+ *  outer shadow, then a dark 2 px gap either side of the upper strand */
+function gap(g: G, f: Frame, ctx: EdgeCtx[], x: Crossing, L: CableLook) {
   g.save()
   g.beginPath()
-  g.arc(x.dx, x.dy, 13, 0, Math.PI * 2)
+  g.arc(x.x, x.y, 13, 0, Math.PI * 2)
   g.clip()
   g.globalCompositeOperation = 'source-atop'
-  const p = extended(f, ctx, x.j, 16)
+  const p = extended(f, ctx, x.j, 16, x.i)
   g.lineCap = 'round'
   g.lineJoin = 'round'
-  // a soft outer shadow that reaches past the orange dot, then the dark 2 px gap either side of the upper strand
   g.beginPath()
   trace(g, p, 1.2, 1.6)
   g.strokeStyle = 'rgba(38,40,46,0.30)'
