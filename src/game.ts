@@ -344,12 +344,13 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
       g.moveTo(pts[0], pts[1])
       for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1])
       g.setLineDash([0, Math.max(0, tail), Math.min(head, len) - Math.max(0, tail), len + 100])
-      const a = 1 - u
-      g.strokeStyle = `rgba(255,255,255,${0.55 * a})`
-      g.lineWidth = 4.2
+      // the cable is white already: the glint is a bright halo on the steel either side of it
+      const a = 1 - u * 0.6
+      g.strokeStyle = `rgba(255,252,240,${0.16 * a})`
+      g.lineWidth = 18
       g.stroke()
-      g.strokeStyle = `rgba(255,255,255,${0.95 * a})`
-      g.lineWidth = 1.6
+      g.strokeStyle = `rgba(255,252,240,${0.32 * a})`
+      g.lineWidth = 10
       g.stroke()
     }
     g.restore()
@@ -397,6 +398,9 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     setT(g)
     setT(og)
     drawOvers(og, lv, ctx, frame)
+    paintDots(g, frame)
+  }
+  function paintDots(g: CanvasRenderingContext2D, frame: Frame) {
     // a 5 px dot with a soft halo to 10 px: the upper strand is redrawn across it (drawOvers), so the orange has to
     // show either side of a 5 px cable
     for (const c of frame.cross) {
@@ -683,18 +687,54 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
 
   // ---------------------------------------------------------------- the card's picture
   /** the tangle as it appeared: the play area from both live layers and the bench */
+  /** The card's picture: the tangle as it is now, drawn again on a landscape stretch of bench (the card's window is
+   *  landscape and cover-fits, so a crop of the portrait screen would cut the tangle off). Its own layers, so the
+   *  shadow bands at the crossings darken only cable, as on screen. */
   function crop(): HTMLCanvasElement {
-    const s = L.dpr * L.k
-    const c = document.createElement('canvas')
-    const w = 390
-    const h = 600
-    c.width = Math.round(w * s)
-    c.height = Math.round(h * s)
-    const g = c.getContext('2d')!
-    const sx = L.ox * s
-    const sy = (155 + L.oy) * s
-    for (const l of [bench, shade, live, dots, over]) g.drawImage(l.c, sx, sy, w * s, h * s, 0, 0, c.width, c.height)
-    return c
+    const p = n
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    for (const [px, py] of p) {
+      x0 = Math.min(x0, px)
+      x1 = Math.max(x1, px)
+      y0 = Math.min(y0, py)
+      y1 = Math.max(y1, py)
+    }
+    if (lv >= 4) {
+      y1 = Math.max(y1, p[13][1] + BANK.h)
+      x0 = Math.min(x0, 20)
+    }
+    const pad = 34
+    const h = y1 - y0 + pad * 2
+    // the slip's picture window is about 2.2 : 1: at 1.9 the cover fit trims a few px of the tangle top and bottom,
+    // and the tangle fills the window's height
+    const w = Math.max(x1 - x0 + pad * 2, h * 1.9)
+    const cx = (x0 + x1) / 2
+    const cy = (y0 + y1) / 2
+    const s = 2
+    const mk2 = () => {
+      const c = document.createElement('canvas')
+      c.width = Math.round(w * s)
+      c.height = Math.round(h * s)
+      const g = c.getContext('2d')!
+      g.setTransform(s, 0, 0, s, (w / 2 - cx) * s, (h / 2 - cy) * s)
+      return { c, g }
+    }
+    const out = mk2()
+    const cab = mk2()
+    const f = frameOf(lv, p, ctx, 0)
+    drawBench(out.g, cx - w / 2, cx + w / 2, Math.max(844, cy + h / 2))
+    drawShadows(out.g, lv, f)
+    drawProps(cab.g, p)
+    drawCables(cab.g, lv, p, ctx, f, { held: -1, plug: true })
+    drawEnds(cab.g, p, f)
+    out.g.setTransform(1, 0, 0, 1, 0, 0)
+    out.g.drawImage(cab.c, 0, 0)
+    out.g.setTransform(s, 0, 0, s, (w / 2 - cx) * s, (h / 2 - cy) * s)
+    out.g.globalAlpha = 0.75
+    paintDots(out.g, f)
+    out.g.globalAlpha = 1
+    drawOvers(out.g, lv, ctx, f)
+    return out.c
   }
 
   // ---------------------------------------------------------------- stills
@@ -727,6 +767,8 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
         break
       case 'pocket':
         phase = 'beat'
+        x = 0
+        moves = 7
         break
       case 'slide':
         phase = 'out'

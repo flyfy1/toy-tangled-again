@@ -76,7 +76,7 @@ function Strip() {
   return (
     <div className="absolute flex items-center justify-center overflow-hidden border-y border-black/60 bg-[#101215] shadow-[0_2px_10px_rgba(0,0,0,.35)]" style={{ left: -L.ox, width: L.RW, top: 52, height: 40 }}>
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,.05),rgba(255,255,255,0)_45%)]" />
-      <span key={s.id} className={`knot-stop whitespace-nowrap px-3 font-medium tracking-wide text-[#F1ECDF] ${latin && s.text.length > 40 ? 'text-[14px]' : 'text-[16px]'}`} style={SHOT ? { animation: 'none' } : undefined}>
+      <span key={s.id} className={`knot-stop whitespace-nowrap px-3 font-medium tracking-wide text-[#F1ECDF] ${latin ? 'text-[15px]' : 'text-[16px]'}`} style={SHOT ? { animation: 'none' } : undefined}>
         {s.text}
       </span>
     </div>
