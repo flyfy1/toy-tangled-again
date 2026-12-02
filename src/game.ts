@@ -6,8 +6,8 @@
 // Four canvases: the bench (baked once per resize), the drop shadows, the cables and props, and the orange crossing
 // dots (pulsed by a CSS animation, so nothing is redrawn while the tangle sits still). The two live layers are redrawn
 // only while a node is held or something animates. A `?shot=` still is the real game at a scripted moment.
-import { BANK_A, BANK_AXIS, type EdgeCtx, type Frame, LEVELS, type Lv, MOVE_PX, PHONE_A, PHONE_AXIS, type Pt, atEdge, clampNode, count, edgeContexts, frameOf, levelAfter, par, pathsOf, pick, roles, scramble, settle, type Role } from './model'
-import { drawCables, drawOvers, drawShadows } from './cable'
+import { BANK_A, BANK_AXIS, type Crossing, type EdgeCtx, type Frame, LEVELS, type Lv, MOVE_PX, PHONE_A, PHONE_AXIS, type Pt, atEdge, clampNode, count, edgeContexts, frameOf, levelAfter, par, pathsOf, pick, roles, scramble, settle, type Role } from './model'
+import { type Sel, drawCables, drawMoving, drawOvers, drawShadows } from './cable'
 import { BEAD_X, BUD_R, BUD_STEM, LINT, PHONE, BANK, type Spr, bakeBank, bakeBud, bakeKeys, bakeLint, bakePhone, bakeTag, drawBead, drawBench, drawBoot, drawHousing, drawPlug, drawSplitter, drawStem, put } from './art'
 
 const Q = new URLSearchParams(location.search)
@@ -111,15 +111,21 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     host.appendChild(c)
     return { c, g: c.getContext('2d', { alpha })! }
   }
+  // Two layers (the lead's perf gate): the bench, baked once per resize, and everything that moves. While a node is
+  // dragged only the area its curves cover is redrawn; at rest the picture is cached (pic) and the crossing glows'
+  // pulse repaints only small squares round each crossing.
   const bench = mk(false)
-  const shade = mk()
   const live = mk()
-  const dots = mk(true, SHOT ? 'knot-dots-still' : 'knot-dots')
-  dots.c.style.pointerEvents = 'none'
-  /** the upper strand through each dot, above the dots */
-  const over = mk()
-  over.c.style.pointerEvents = 'none'
   live.c.style.touchAction = 'none'
+  const pic = (() => {
+    const c = document.createElement('canvas')
+    return { c, g: c.getContext('2d')! }
+  })()
+  /** pic holds the picture now on screen without the glows */
+  let picOk = false
+  let lastPulse = 0
+  /** while dragging, pic holds everything this held node does not move (-1: pic is not that picture) */
+  let dragFor = -1
 
   let L = layoutFor(innerWidth, innerHeight)
   let spr: { buds: Spr[]; phone: Spr; bank: Spr; keys: Spr; tag: Spr; lint: Spr }
@@ -199,17 +205,19 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
   }
   function resize() {
     L = layoutFor(innerWidth, innerHeight)
-    for (const c of [bench.c, shade.c, live.c, dots.c, over.c]) {
+    for (const c of [bench.c, live.c, pic.c]) {
       c.width = Math.round(L.W * L.dpr)
       c.height = Math.round(L.H * L.dpr)
       c.style.width = `${L.W}px`
       c.style.height = `${L.H}px`
     }
+    picOk = false
     bake()
     drawBenchLayer()
     dirty = true
     opts.layout?.(L)
-    draw()
+    draw(true)
+    wake()
   }
 
   // ---------------------------------------------------------------- the picture at a moment
@@ -263,55 +271,207 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     return { p, taut: 0, ring: REDUCED ? 0 : ring, off, alpha }
   }
 
-  function draw() {
-    const P = pose()
+  type Pose = ReturnType<typeof pose>
+  /** the frame for the pose: recomputed only when the geometry can have changed */
+  function frameFor(P: Pose): Frame {
     const geomChanged = dirty || phase !== 'play' || held >= 0 || !!wiggle
     if (geomChanged || !frame) {
       frame = frameOf(lv, P.p, P.taut, frame ?? undefined)
       if (P.ring > 0 && P.ring < T.twang) twang(frame, P.ring)
     }
     dirty = false
-    // reduced motion: fades instead of the glide and the slide
-    const op = P.alpha >= 1 ? '' : String(P.alpha)
-    if (live.c.style.opacity !== op) live.c.style.opacity = shade.c.style.opacity = op
-    const sg = shade.g
-    const cg = live.g
-    sg.setTransform(1, 0, 0, 1, 0, 0)
-    sg.clearRect(0, 0, shade.c.width, shade.c.height)
-    cg.setTransform(1, 0, 0, 1, 0, 0)
-    cg.clearRect(0, 0, live.c.width, live.c.height)
-    setT(sg)
-    setT(cg)
-    if (phase !== 'beat') {
-      drawShadows(sg, lv, frame)
-      drawProps(cg, P.p)
-    }
+    return frame
+  }
+  const glowsOn = () => phase === 'play' || phase === 'in' || phase === 'wait'
+  /** the glows' pulse: 30% to 40% once a second (still at 35% for stills and reduced motion) */
+  const pulseA = () => (REDUCED || SHOT ? 0.35 : 0.35 - 0.05 * Math.cos((now / 1000) * 2 * Math.PI))
+  const clearAll = (g: CanvasRenderingContext2D) => {
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.clearRect(0, 0, g.canvas.width, g.canvas.height)
+  }
+  const lintNow = (g: CanvasRenderingContext2D) => {
     // the lint stays on the bench
     const lu = clamp01((now - lint.at) / 380)
     const lx = lint.from + (lint.x - lint.from) * easeOut(lu)
-    put(cg, spr.lint, lx, lint.y, ((lx - LINT.x) / LINT.r) * 0.9)
-    if (phase !== 'beat') {
-      drawCables(cg, lv, P.p, ctx, frame, { held, plug: true })
-      if (P.ring > 0 && P.ring < GLINT_MS) glint(cg, frame, P.ring / GLINT_MS)
-      drawEnds(cg, P.p, frame)
-      if (held >= 0) {
-        const [hx, hy] = P.p[held]
-        const gr = cg.createRadialGradient(hx, hy, 12, hx, hy, 22)
-        gr.addColorStop(0, 'rgba(255,255,255,0)')
-        gr.addColorStop(0.45, 'rgba(255,255,255,0.25)')
-        gr.addColorStop(1, 'rgba(255,255,255,0)')
-        cg.fillStyle = gr
-        cg.beginPath()
-        cg.arc(hx, hy, 22, 0, Math.PI * 2)
-        cg.fill()
-        cg.strokeStyle = 'rgba(255,255,255,0.25)'
-        cg.lineWidth = 1.5
-        cg.beginPath()
-        cg.arc(hx, hy, 18, 0, Math.PI * 2)
-        cg.stroke()
-      }
+    put(g, spr.lint, lx, lint.y, ((lx - LINT.x) / LINT.r) * 0.9)
+  }
+  /** the glows and, above them, the upper strand through each crossing */
+  function glows(g: CanvasRenderingContext2D, f: Frame, a: number, cross: readonly Crossing[] = f.cross) {
+    g.globalAlpha = a
+    paintDots(g, cross)
+    g.globalAlpha = 1
+    drawOvers(g, lv, ctx, f, cross)
+  }
+
+  /** the scene's box (model px) that changes when node `h` moves: every edge whose curve depends on it, with room
+   *  for shadows, gaps, the held halo and the ends drawn at its nodes */
+  function moveBox(f: Frame, h: number): number[] | null {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    const add = (x: number, y: number, r: number) => {
+      x0 = Math.min(x0, x - r)
+      y0 = Math.min(y0, y - r)
+      x1 = Math.max(x1, x + r)
+      y1 = Math.max(y1, y + r)
     }
-    drawDots()
+    let ring = false
+    ctx.forEach((c, k) => {
+      if (c.a !== h && c.b !== h && c.prev !== h && c.next !== h) return
+      const p = f.polys[k]
+      for (let i = 0; i < p.length; i += 2) add(p[i], p[i + 1], 26)
+      for (const i of [c.a, c.b]) if (role[i] === 'plug' || role[i] === 'bud' || role[i] === 'split') add(p[i === c.a ? 0 : p.length - 2], p[i === c.a ? 1 : p.length - 1], 46)
+      if (c.a >= 14) ring = true
+    })
+    // the tag and the keys turn with the ring
+    if (ring) for (const i of [15, 16]) add(n[i][0], n[i][1], 75)
+    return x0 < x1 ? [x0, y0, x1, y1] : null
+  }
+
+  /** everything on the live layer, in order (scene transform set) */
+  function paint(g: CanvasRenderingContext2D, P: Pose, f: Frame, withLint: boolean, glowA: number) {
+    if (phase !== 'beat') {
+      drawShadows(g, lv, f)
+      drawProps(g, P.p)
+    }
+    if (withLint) lintNow(g)
+    if (phase !== 'beat') {
+      drawCables(g, lv, P.p, ctx, f, { held, plug: true })
+      if (P.ring > 0 && P.ring < GLINT_MS) glint(g, f, P.ring / GLINT_MS)
+      drawEnds(g, P.p, f)
+      if (held >= 0) heldHalo(g, P.p)
+    }
+    if (glowA > 0 && glowsOn()) glows(g, f, glowA)
+  }
+
+  /** a frame while something moves. Dragging: only the area the move touches, old and new; otherwise all of it. */
+  function draw(full = false) {
+    const g = live.g
+    const before = !full && held >= 0 && frame && phase === 'play' && !wiggle ? moveBox(frame, held) : null
+    const P = pose()
+    const f = frameFor(P)
+    picOk = false
+    if (before) {
+      const after = moveBox(f, held)
+      const b = after ? [Math.min(before[0], after[0]), Math.min(before[1], after[1]), Math.max(before[2], after[2]), Math.max(before[3], after[3])] : before
+      const s = L.dpr * L.k
+      const dx0 = Math.max(0, Math.floor((b[0] + L.ox) * s))
+      const dy0 = Math.max(0, Math.floor((b[1] + L.oy) * s))
+      const dx1 = Math.min(g.canvas.width, Math.ceil((b[2] + L.ox) * s))
+      const dy1 = Math.min(g.canvas.height, Math.ceil((b[3] + L.oy) * s))
+      g.save()
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.beginPath()
+      g.rect(dx0, dy0, dx1 - dx0, dy1 - dy0)
+      g.clip()
+      g.clearRect(dx0, dy0, dx1 - dx0, dy1 - dy0)
+      // everything the held node does not move, drawn once when the drag starts
+      const moving: Sel = (k) => {
+        const c = ctx[k]
+        return c.a === held || c.b === held || c.prev === held || c.next === held
+      }
+      const movingNodes = new Set<number>()
+      let ringMoving = false
+      ctx.forEach((c, k) => {
+        if (!moving(k)) return
+        movingNodes.add(c.a)
+        movingNodes.add(c.b)
+        if (c.a >= 14) ringMoving = true
+      })
+      if (dragFor !== held) {
+        dragFor = held
+        const still: Sel = (k) => !moving(k)
+        clearAll(pic.g)
+        setT(pic.g)
+        drawShadows(pic.g, lv, f, still)
+        drawProps(pic.g, P.p)
+        lintNow(pic.g)
+        drawCables(pic.g, lv, P.p, ctx, f, { held: -1, plug: true }, still)
+        drawEnds(pic.g, P.p, f, (i) => !movingNodes.has(i), !ringMoving)
+        glows(pic.g, f, 0.35, f.cross.filter((x) => still(x.i) && still(x.j)))
+      }
+      g.drawImage(pic.c, 0, 0)
+      setT(g)
+      drawShadows(g, lv, f, moving)
+      drawMoving(g, lv, P.p, ctx, f, { held, plug: true }, moving)
+      drawEnds(g, P.p, f, (i) => movingNodes.has(i), ringMoving)
+      heldHalo(g, P.p)
+      glows(g, f, 0.35, f.cross.filter((x) => moving(x.i) || moving(x.j)))
+      g.restore()
+      return
+    }
+    dragFor = -1
+    clearAll(g)
+    if (P.alpha < 1) {
+      // reduced motion: the bench's contents fade (the lint stays)
+      clearAll(pic.g)
+      setT(pic.g)
+      paint(pic.g, P, f, false, 0.35)
+      setT(g)
+      lintNow(g)
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.globalAlpha = P.alpha
+      g.drawImage(pic.c, 0, 0)
+      g.globalAlpha = 1
+      return
+    }
+    setT(g)
+    paint(g, P, f, true, pulseA())
+  }
+
+  /** at rest: cache the picture without the glows, then the glows on top */
+  function rest() {
+    dragFor = -1
+    const P = pose()
+    const f = frameFor(P)
+    clearAll(pic.g)
+    setT(pic.g)
+    paint(pic.g, P, f, true, 0)
+    const g = live.g
+    clearAll(g)
+    g.drawImage(pic.c, 0, 0)
+    setT(g)
+    if (glowsOn()) glows(g, f, pulseA())
+    picOk = true
+    lastPulse = now
+  }
+  /** the pulse: only the squares round the crossings, from the cache */
+  function pulse() {
+    if (!frame || !frame.cross.length) return
+    const g = live.g
+    const s = L.dpr * L.k
+    g.save()
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.beginPath()
+    for (const c of frame.cross) {
+      const x = Math.floor((c.x - 12 + L.ox) * s)
+      const y = Math.floor((c.y - 12 + L.oy) * s)
+      const w = Math.ceil(24 * s) + 1
+      g.rect(x, y, w, w)
+    }
+    g.clip()
+    g.clearRect(0, 0, g.canvas.width, g.canvas.height)
+    g.drawImage(pic.c, 0, 0)
+    setT(g)
+    glows(g, frame, pulseA())
+    g.restore()
+    lastPulse = now
+  }
+
+  /** the ring round the held node */
+  function heldHalo(cg: CanvasRenderingContext2D, p: readonly Pt[]) {
+    const [hx, hy] = p[held]
+    const gr = cg.createRadialGradient(hx, hy, 12, hx, hy, 22)
+    gr.addColorStop(0, 'rgba(255,255,255,0)')
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.25)')
+    gr.addColorStop(1, 'rgba(255,255,255,0)')
+    cg.fillStyle = gr
+    cg.beginPath()
+    cg.arc(hx, hy, 22, 0, Math.PI * 2)
+    cg.fill()
+    cg.strokeStyle = 'rgba(255,255,255,0.25)'
+    cg.lineWidth = 1.5
+    cg.beginPath()
+    cg.arc(hx, hy, 18, 0, Math.PI * 2)
+    cg.stroke()
   }
 
   /** the snap pulls the cable taut: a glint runs from the plug out along every path (to the buds), in 0.28 s */
@@ -384,23 +544,10 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     })
   }
 
-  function drawDots() {
-    const g = dots.g
-    const og = over.g
-    g.setTransform(1, 0, 0, 1, 0, 0)
-    g.clearRect(0, 0, dots.c.width, dots.c.height)
-    og.setTransform(1, 0, 0, 1, 0, 0)
-    og.clearRect(0, 0, over.c.width, over.c.height)
-    if (!frame || phase === 'beat' || phase === 'out' || phase === 'done' || phase === 'glide') return
-    setT(g)
-    setT(og)
-    drawOvers(og, lv, ctx, frame)
-    paintDots(g, frame)
-  }
-  function paintDots(g: CanvasRenderingContext2D, frame: Frame) {
-    // a soft warm glow ring round each crossing (the lead's gate: not a game-UI dot). Its canvas pulses between 30%
-    // and 40% (index.css); the upper strand is redrawn across it (drawOvers), so it glows under the crossing
-    for (const c of frame.cross) {
+  function paintDots(g: CanvasRenderingContext2D, cross: readonly Crossing[]) {
+    // a soft warm glow ring round each crossing (the lead's gate: not a game-UI dot), drawn at 30% to 40% (pulseA);
+    // the upper strand is redrawn across it (drawOvers), so it glows under the crossing
+    for (const c of cross) {
       const gr = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, 10)
       gr.addColorStop(0, 'rgba(240,138,36,0.35)')
       gr.addColorStop(0.45, 'rgba(240,138,36,1)')
@@ -467,11 +614,15 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
   }
 
   /** plugs, splitter and bead, stems and buds, the charging cable's boots, the keys and the tag */
-  function drawEnds(g: CanvasRenderingContext2D, p: readonly Pt[], f: Frame) {
+  function drawEnds(g: CanvasRenderingContext2D, p: readonly Pt[], f: Frame, want: (i: number) => boolean = () => true, ringOn = true) {
     let bud = 0
     for (let i = 0; i < p.length; i++) {
       const r = role[i]
       const [x0, y0] = p[i]
+      if (!want(i)) {
+        if (r === 'bud') bud++
+        continue
+      }
       if (r === 'plug') along(g, x0, y0, endDir(f, i), drawPlug)
       else if (r === 'split') {
         // along the stem coming in from node 2 (both branches leave in that direction)
@@ -499,7 +650,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
       } else if (r === 'phone') along(g, x0, y0, PHONE_AXIS, drawBoot)
       else if (r === 'bank') along(g, x0, y0, BANK_AXIS, drawBoot)
     }
-    if (lv === 5) {
+    if (lv === 5 && ringOn) {
       let cx = 0, cy = 0
       for (let i = 14; i < 18; i++) {
         cx += p[i][0] / 4
@@ -514,19 +665,23 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
 
   // ---------------------------------------------------------------- the loop
   const busy = () => held >= 0 || phase !== 'play' || !!wiggle || now - lint.at < 400
+  /** the glows pulse at rest (20 times a second is plenty for a 1 s pulse) */
+  const pulsing = () => !REDUCED && phase === 'play' && !!frame && frame.cross.length > 0
   const tick = (t: number) => {
     raf = 0
     now = t
     const t0 = performance.now()
     step()
-    draw()
+    if (busy()) draw()
+    else if (!picOk || dirty) rest()
+    else if (pulsing() && now - lastPulse >= 50) pulse()
     if (snapNext) {
       snapNext = false
       snap = crop()
     }
     frameMs.push(performance.now() - t0)
     if (frameMs.length > 600) frameMs.shift()
-    if (busy() && !SHOT) raf = requestAnimationFrame(tick)
+    if ((busy() || !picOk || pulsing()) && !SHOT) raf = requestAnimationFrame(tick)
   }
   const wake = () => {
     if (!raf && !SHOT) raf = requestAnimationFrame(tick)
@@ -729,7 +884,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     out.g.drawImage(cab.c, 0, 0)
     out.g.setTransform(s, 0, 0, s, (w / 2 - cx) * s, (h / 2 - cy) * s)
     out.g.globalAlpha = 0.75
-    paintDots(out.g, f)
+    paintDots(out.g, f.cross)
     out.g.globalAlpha = 1
     drawOvers(out.g, lv, ctx, f)
     return out.c
@@ -776,7 +931,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
         break
     }
     dirty = true
-    draw()
+    draw(true)
     if (phase === 'beat') hooks.onPocket?.()
   }
 

@@ -148,6 +148,10 @@ export interface DrawOpts {
   plug: boolean
 }
 
+/** which edges to draw */
+export type Sel = (k: number) => boolean
+const ALL: Sel = () => true
+
 function groupsOf(lv: Lv): number[][] {
   const groups: number[][] = [[], [], []]
   for (let k = 0; k < LEVELS[lv].e.length; k++) groups[edgeCable(lv, k)].push(k)
@@ -156,8 +160,8 @@ function groupsOf(lv: Lv): number[][] {
 
 /** the drop shadows, on their own layer under the cables: a soft contact shadow close in, and the 3 px drop at 30%
  *  black (one stroke per cable and pass, so overlapping parts do not darken twice) */
-export function drawShadows(g: G, lv: Lv, f: Frame) {
-  const groups = groupsOf(lv)
+export function drawShadows(g: G, lv: Lv, f: Frame, sel: Sel = ALL) {
+  const groups = groupsOf(lv).map((ks) => ks.filter(sel))
   g.lineCap = 'round'
   g.lineJoin = 'round'
   for (const [dx, dy, extra, a] of [
@@ -182,10 +186,9 @@ export function drawShadows(g: G, lv: Lv, f: Frame) {
  *  3. its own crossings: the shadow band on the lower strand, then the upper strand redrawn inside a small circle.
  * The drop shadows are on the layer below (drawShadows), so the shadow bands here darken only cable and props.
  */
-export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Frame, o: DrawOpts) {
-  const E = LEVELS[lv].e
-  const groups = groupsOf(lv)
-  const byJ = f.cross.slice().sort((a, b) => a.j - b.j)
+export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Frame, o: DrawOpts, sel: Sel = ALL) {
+  const groups = groupsOf(lv).map((ks) => ks.filter(sel))
+  const byJ = f.cross.filter((x) => sel(x.i) && sel(x.j)).sort((a, b) => a.j - b.j)
   for (let c = 0 as 0 | 1 | 2; c < 3; c = (c + 1) as 0 | 1 | 2) {
     const ks = groups[c]
     if (!ks.length) continue
@@ -193,51 +196,76 @@ export function drawCables(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Fr
     // 1. gaps cut into earlier cables
     for (const x of byJ) if (edgeCable(lv, x.j) === c && edgeCable(lv, x.i) !== c) gap(g, f, ctx, x, L)
     // 2. the cable, whole
-    strokeBody(g, ks.map((k) => f.polys[k]), L, 0)
-    if (c === 0 && o.plug) {
-      g.beginPath()
-      trace(g, nearPlug(f.polys[0]))
-      g.strokeStyle = 'rgba(214,200,150,0.55)'
-      g.lineWidth = L.w - 1.7
-      g.lineCap = 'butt'
-      g.stroke()
-      g.lineCap = 'round'
-    }
-    if (o.held >= 0) {
-      const [hx, hy] = n[o.held]
-      const near: Poly[] = []
-      for (const k of ks) if (E[k][0] === o.held || E[k][1] === o.held) near.push(...within(f.polys[k], hx, hy, 30))
-      if (near.length) strokeBody(g, near, L, 1)
-    }
+    bodies(g, lv, n, f, ks, c, o)
     // 3. its own crossings, lower index first under higher
-    for (const x of byJ) {
-      if (edgeCable(lv, x.j) !== c || edgeCable(lv, x.i) !== c) continue
-      gap(g, f, ctx, x, L)
-      // a little wider than the gap's circle, so its soft edge is covered on the upper strand
-      g.save()
-      g.beginPath()
-      g.arc(x.x, x.y, 15, 0, Math.PI * 2)
-      g.clip()
-      const up = extended(f, ctx, x.j, 18, x.i)
-      if (L.braid) {
-        // a shadow on a dark cable does not show: cut a real 1.5 px gap either side, the steel shows through
-        g.globalCompositeOperation = 'destination-out'
-        g.lineCap = 'butt'
-        g.beginPath()
-        trace(g, up)
-        g.lineWidth = L.w + 3
-        g.stroke()
-        g.globalCompositeOperation = 'source-over'
-      }
-      strokeBody(g, [up], L, 0)
-      g.restore()
-    }
+    for (const x of byJ) if (edgeCable(lv, x.j) === c && edgeCable(lv, x.i) === c) lift(g, lv, f, ctx, x)
   }
 }
 
+/** edges ks of cable c, whole: with the plug's yellowed end and the held node's thicker 30 px */
+function bodies(g: G, lv: Lv, n: readonly Pt[], f: Frame, ks: number[], c: 0 | 1 | 2, o: DrawOpts) {
+  const E = LEVELS[lv].e
+  const L = lookOf(c)
+  strokeBody(g, ks.map((k) => f.polys[k]), L, 0)
+  if (c === 0 && o.plug && ks.includes(0)) {
+    g.beginPath()
+    trace(g, nearPlug(f.polys[0]))
+    g.strokeStyle = 'rgba(214,200,150,0.55)'
+    g.lineWidth = L.w - 1.7
+    g.lineCap = 'butt'
+    g.stroke()
+    g.lineCap = 'round'
+  }
+  if (o.held >= 0) {
+    const [hx, hy] = n[o.held]
+    const near: Poly[] = []
+    for (const k of ks) if (E[k][0] === o.held || E[k][1] === o.held) near.push(...within(f.polys[k], hx, hy, 30))
+    if (near.length) strokeBody(g, near, L, 1)
+  }
+}
+
+/** a crossing's over and under, on top of both strands: the shadow band on the lower strand, then the upper strand
+ *  redrawn inside a circle a little wider than the band's (so its soft edge is covered on the upper strand) */
+function lift(g: G, lv: Lv, f: Frame, ctx: EdgeCtx[], x: Crossing) {
+  const L = lookOf(edgeCable(lv, x.j))
+  gap(g, f, ctx, x, L)
+  g.save()
+  g.beginPath()
+  g.arc(x.x, x.y, 15, 0, Math.PI * 2)
+  g.clip()
+  const up = extended(f, ctx, x.j, 18, x.i)
+  if (L.braid && edgeCable(lv, x.i) === edgeCable(lv, x.j)) {
+    // a shadow on a dark cable does not show: cut a real 1.5 px gap either side, the steel shows through
+    g.globalCompositeOperation = 'destination-out'
+    g.lineCap = 'butt'
+    g.beginPath()
+    trace(g, up)
+    g.lineWidth = L.w + 3
+    g.stroke()
+    g.globalCompositeOperation = 'source-over'
+  }
+  strokeBody(g, [up], L, 0)
+  g.restore()
+}
+
+/**
+ * While a node is dragged: only the edges that move (`moving`), on top of a picture of all the others (drawn with
+ * drawShadows / drawCables / drawOvers for !moving). The over and under at every crossing with a moving edge is cut
+ * again: where a moving strand is on top, its band darkens the still strand before it is drawn; everywhere else the
+ * upper strand is lifted over the moving one.
+ */
+export function drawMoving(g: G, lv: Lv, n: readonly Pt[], ctx: EdgeCtx[], f: Frame, o: DrawOpts, moving: Sel) {
+  const X = f.cross.filter((x) => moving(x.i) || moving(x.j)).sort((a, b) => a.j - b.j)
+  for (const x of X) if (moving(x.j) && !moving(x.i)) gap(g, f, ctx, x, lookOf(edgeCable(lv, x.j)))
+  const groups = groupsOf(lv).map((ks) => ks.filter(moving))
+  for (let c = 0 as 0 | 1 | 2; c < 3; c = (c + 1) as 0 | 1 | 2) if (groups[c].length) bodies(g, lv, n, f, groups[c], c, o)
+  // a moving upper strand over a still one is already on top, its band cut before it was drawn
+  for (const x of X) if (moving(x.i)) lift(g, lv, f, ctx, x)
+}
+
 /** above the crossing glows: the upper strand again through each one, so the glow sits under it */
-export function drawOvers(g: G, lv: Lv, ctx: EdgeCtx[], f: Frame) {
-  for (const x of f.cross.slice().sort((a, b) => a.j - b.j)) {
+export function drawOvers(g: G, lv: Lv, ctx: EdgeCtx[], f: Frame, cross: readonly Crossing[] = f.cross) {
+  for (const x of cross.slice().sort((a, b) => a.j - b.j)) {
     g.save()
     g.beginPath()
     g.arc(x.x, x.y, 10, 0, Math.PI * 2)
@@ -249,8 +277,7 @@ export function drawOvers(g: G, lv: Lv, ctx: EdgeCtx[], f: Frame) {
 
 /** the shadow the upper strand casts on the lower one, darkening only what is already drawn (source-atop): a soft
  *  outer shadow, then a dark 2 px gap either side of the upper strand */
-function gap(g: G, f: Frame, ctx: EdgeCtx[], x: Crossing, L: CableLook) {
-  g.save()
+function gap(g: G, f: Frame, ctx: EdgeCtx[], x: Crossing, L: CableLook) {  g.save()
   g.beginPath()
   g.arc(x.x, x.y, 13, 0, Math.PI * 2)
   g.clip()
