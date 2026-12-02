@@ -1,0 +1,80 @@
+# Tangled Again
+
+> A pair of wired earphones tangled on a metro bench, with over and under at every crossing. Drag the bends of the cable, one at a time, until no part of it lies across another; a soft orange glow marks every crossing and the count at the top goes down to zero. Then the cable pulls itself straight, your stop is next, and the earphones go in your pocket. Three seconds later they come out tangled again, worse. Five levels (the charging cable joins in, then the keys), a par for each, and a link that sends a friend the same tangle. A tiny puzzle toy, no timer, no sign-up.
+
+Tangled Again (又缠上了 (zh-CN), Otro Enredo (es), Encore Emmêlé (fr), また絡まった (ja)) is a free browser toy at https://knot.integ.life/ by Integ Life. It opens straight into play: no sign-up, no download, no ads, no tutorial. It works with a mouse or a touchscreen on phones, tablets and computers.
+
+## How to play
+
+1. Drag a bend of the cable to move it. A soft orange glow marks every place the cable crosses itself; the plugged-in ends of the charging cable stay put.
+2. Bring the count at the top down to zero. The cable then pulls itself straight.
+3. Par is the number of moves you should need at most; fewer is the clever result.
+4. Share a solve and your friend gets the same tangle.
+
+## Facts
+
+- URL: https://knot.integ.life/
+- Price: free
+- Platforms: any modern web browser (desktop and mobile)
+- Languages: English, 简体中文 (Simplified Chinese), Español, Français and 日本語 (Japanese), picked from the browser language (default English)
+- Sound: synthesised live with the Web Audio API; vibration on Android
+- Made by: Integ Life (https://integ.life/), first published 2026-12-03
+
+## FAQ
+
+**Is there a time limit?**
+No. There is no timer and no fail state; a new tangle comes three seconds after each solve.
+
+**Is every tangle solvable?**
+Yes. Every tangle is made by scrambling an untangled cable, and moving each free bend once is always enough.
+
+**Is Tangled Again free?**
+Yes. It is free, with no sign-up, no download and no ads. It runs in any modern browser on phones, tablets and computers.
+
+**Does it have sound and vibration?**
+Yes. The rubber tick when you pick up a bend, a soft pluck for each crossing undone (a lower one when one appears), the taut twang when the cable snaps straight, the earbuds' two tinny notes, the stop chime and the pocket are synthesised live with the Web Audio API; there are no audio files. The drag itself is silent. On Android phones a crossing undone and the snap also vibrate briefly; iPhone browsers do not support web vibration.
+
+**Which languages does it support?**
+English, 简体中文 (Simplified Chinese), Español, Français and 日本語 (Japanese). The language is picked automatically from your browser settings; any other language falls back to English.
+
+**Who made it?**
+Integ Life (integ.life). Tangled Again is one of 33 small stress-relief toys, together with Charge Burst, Void Harvest, Glass Smash, Chain Pop, Knock on Wood, Lap Cat, Squishy Bun, Scratch That, Peel Off, Give It a Twirl, Tablecloth Trick, Smooth as Silk, Crispy Squish, Rubber Stamp, Perfect Pour, Light the Fuse, Zip It, Knife Skills, The Middle Scoop, Skipping Stones, Roll It Out, Worry Walnuts, Snip and Unfold, Pass It Down, Unbothered, Sweep Up, Blow on It, Keep Cool, Wind It Up, Fogged Up, Thread the Needle, Clean Break. More games are at games.integ.life.
+
+**Is any personal data collected?**
+No account and no personal data. At most, anonymous usage statistics (page views and play counts) are collected.
+
+## Related
+
+- [Charge Burst](https://charge.integ.life/): Hold to annoy a pufferfish until it puffs up and blows its spines off.
+- [Void Harvest](https://void.integ.life/): Your cursor is a black hole: swallow the socks, receipts, client emails and Monday. Sometimes it gives one sock back.
+- [Glass Smash](https://smash.integ.life/): Smash a pane of glass with the word you hate written on it.
+- [Chain Pop](https://pop.integ.life/): A sheet of parcel bubble wrap that never runs out. One bubble refuses to pop.
+- [Knock on Wood](https://knock.integ.life/): Tap a wooden fish. Merit +1.
+- [Lap Cat](https://purr.integ.life/): Pet a soft, purring cat on your screen. Mind the belly.
+- [Squishy Bun](https://squish.integ.life/): Squeeze a soft mochi bun. It slowly forgives you.
+- [Scratch That](https://scratch.integ.life/): Scratch the silver off a card. Win a nap.
+- [Peel Off](https://peel.integ.life/): Peel the film off a brand-new phone. Then try to put the film down.
+- [Give It a Twirl](https://twirl.integ.life/): A new skirt on a dress form. Swipe to spin it and watch the hem fly out flat.
+- [Tablecloth Trick](https://yoink.integ.life/): Whip a silk tablecloth out from under Mum's bowls. Fast, or everything goes with it.
+- [Smooth as Silk](https://silk.integ.life/): A silk curtain at an open window. Drag it, let go, watch it fall back.
+- [Crispy Squish](https://crunch.integ.life/): Crack the fried crust off a squishy. Three minutes in the fryer, three seconds in your hand.
+- [Rubber Stamp](https://stamp.integ.life/): Swipe a memo away. The stamp does the rest.
+- [Perfect Pour](https://pour.integ.life/): Pour a beer at a night-market table. Hold to pour, tilt the glass, aim for seven parts beer to three parts foam.
+- [Light the Fuse](https://boom.integ.life/): Strike a match, carry the flame, light a string of firecrackers where they are banned.
+- [Zip It](https://zip.integ.life/): Pull a zip. Hear every tooth.
+- [Knife Skills](https://chop.integ.life/): A cleaver, a cucumber and a chef who grades how thin and even your slices are.
+- [The Middle Scoop](https://scoop.integ.life/): Half a watermelon and a spoon. Eat the middle scoop, or leave it for someone.
+- [Skipping Stones](https://skip.integ.life/): Skip stones across a lake at dusk. Skip the things you keep skipping.
+- [Roll It Out](https://roll.integ.life/): Roll out dumpling wrappers. Every stroke shapes the dough for good, and Mum names what you made.
+- [Worry Walnuts](https://pan.integ.life/): Circle your finger to roll a pair of collector's walnuts. One lap counts as a day; they darken for good.
+- [Snip and Unfold](https://snip.integ.life/): Cut a folded square of red paper, unfold it, and every cut is there eight times. Then it goes on the window under Grandma's.
+- [Pass It Down](https://clack.integ.life/): A Newton's cradle labelled with the org chart. Pull the boss; the middle does not move; only Me flies.
+- [Unbothered](https://stack.integ.life/): Stack mandarins labelled with your week on a capybara's flat head. It does not react. Not even when they fall.
+- [Sweep Up](https://sweep.integ.life/): Grandma's floor after the relatives leave. Sweep the seed shells into the dustpan, except the line in front of it, which never goes in.
+- [Blow on It](https://cart.integ.life/): The cartridge will not start. Take it out, blow on the contacts, push it back in, switch on. It works. Nobody knows why.
+- [Keep Cool](https://fan.integ.life/): Relatives' questions land on the desk as paper tags. Spread the folding fan, wave them away, slap it shut.
+- [Wind It Up](https://hop.integ.life/): Wind a tin frog and let go. Three turns stops it on the chalk line down the school desk; more and your deskmate complains.
+- [Fogged Up](https://fog.integ.life/): Draw on a fogged bus window in the evening rush. The water runs down through your drawing, and the fog grows back.
+- [Thread the Needle](https://thread.integ.life/): Grandma says your eyes are young. Bring the shaking thread end slowly to the eye of the needle.
+- [Clean Break](https://split.integ.life/): Pull a pair of disposable chopsticks apart. Where you hold and how fast you pull decide the break: clean, or one fat, one thin.
+- [Integ Games](https://games.integ.life/): more browser games
