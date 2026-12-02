@@ -2,8 +2,8 @@
 // exactly (the PRNG candidates and the straight-segment count reproduce his run); since the lead's gate the game counts
 // crossings on the drawn curve, and the scramble accepts on that count. Seeds 0 to 9999 on every level were run on the
 // curve count with the readability rule (no crossing under 15 degrees) on 2026-12-03
-// (/tmp/agent-tasks/toys-batch8/knot/full.mjs): no seed needed the fallback, 1718 attempts at worst (level 5, seed 9534,
-// 15 ms on a Mac).
+// (/tmp/agent-tasks/toys-batch8/knot/full.mjs), with the phone's port at (55, 345): 6 of the 50,000 seeds take the
+// designer's seed + 1 fallback, every other seed solves in at most 1968 attempts (level 5, seed 8794).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { AREA, KEEP_OUT, LEVELS, type Lv, MIN_EDGE, MIN_GAP, candidate, clampNode, count, countStraight, crosses, edgeContexts, edgePoly, frameOf, levelAfter, par, parseZ, pick, playSeed, readable, rng, scramble, segDist, settle } from '../src/model.ts'
@@ -67,10 +67,11 @@ test('level 3, seed 7: the reference layout (the designer\'s attempt 1), 9 cross
 })
 
 test('seeds 7 to 12: the drawn-curve counts (the designer\'s straight counts: L1 3,3,3,4,6,3; L2 6,6,8,12,9,6; L3 10,19,13,11,14,19; L4 14,24,16,29,17,26; L5 27,27,57,21,29,33)', () => {
-  const want: Record<Lv, number[]> = { 1: [3, 3, 3, 3, 6, 3], 2: [6, 6, 6, 12, 9, 6], 3: [9, 19, 10, 9, 12, 19], 4: [14, 22, 15, 29, 15, 22], 5: [37, 24, 56, 21, 22, 39] }
+  const want: Record<Lv, number[]> = { 1: [3, 3, 3, 3, 6, 3], 2: [6, 6, 6, 12, 9, 6], 3: [9, 19, 10, 9, 12, 19], 4: [16, 15, 21, 16, 17, 26], 5: [42, 24, 41, 45, 22, 34] }
   // the attempt picked (the designer's: L1 1,2,4,4,0,8; L2 0,7,0,4,1,3; L3 1,1,0,1,1,0; L4 11,0,12,11,12,5;
-  // L5 66,89,78,0,5,87): later ones where a curve crossing grazes at under 15 degrees
-  const tries: Record<Lv, number[]> = { 1: [1, 2, 4, 4, 0, 8], 2: [0, 7, 0, 4, 1, 11], 3: [1, 1, 0, 4, 1, 0], 4: [11, 1, 12, 11, 12, 5], 5: [120, 89, 78, 0, 44, 463] }
+  // L5 66,89,78,0,5,87): later ones where a curve crossing grazes at under 15 degrees; levels 4 and 5 differ more
+  // since the phone's port moved to (55, 345)
+  const tries: Record<Lv, number[]> = { 1: [1, 2, 4, 4, 0, 8], 2: [0, 7, 0, 4, 1, 11], 3: [1, 1, 0, 4, 1, 0], 4: [13, 2, 16, 12, 1, 5], 5: [120, 89, 15, 356, 44, 605] }
   for (const lv of LVS) {
     assert.deepEqual([7, 8, 9, 10, 11, 12].map((s) => scramble(lv, s).x), want[lv], `level ${lv}`)
     assert.deepEqual([7, 8, 9, 10, 11, 12].map((s) => scramble(lv, s).tries), tries[lv], `level ${lv}`)

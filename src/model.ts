@@ -30,7 +30,9 @@ export function rng(seed: number): () => number {
 
 const EAR10_N: Pt[] = [[195, 700], [195, 620], [195, 540], [195, 460], [150, 390], [120, 310], [110, 230], [240, 390], [270, 310], [280, 230]]
 const EAR10_E: Edge[] = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [3, 7], [7, 8], [8, 9]]
-const CHARGE_N: Pt[] = [[60, 200], [50, 370], [50, 540], [60, 710]]
+// the phone stands upright above its port (node 10, at its bottom edge); the cable runs down to the power bank
+// (the lead, 2026-12-03: the designer's port at (60, 200) folded the solved cable back over the phone)
+const CHARGE_N: Pt[] = [[55, 345], [50, 470], [50, 590], [60, 710]]
 const CHARGE_E: Edge[] = [[10, 11], [11, 12], [12, 13]]
 const RING_N: Pt[] = [[310, 520], [345, 560], [310, 600], [275, 560]]
 const RING_E: Edge[] = [[14, 15], [15, 16], [16, 17], [17, 14]]
@@ -105,9 +107,9 @@ export function pathsOf(lv: Lv): number[][] {
   return p
 }
 
-/** the phone (node 10) lies below its port, upside down and a little tilted; the power bank (node 13) below its port.
- *  The charging cable leaves and enters the ports along their axes. */
-export const PHONE_A = Math.PI - 0.1
+/** the phone stands above its port (node 10), a little tilted, port down toward the power bank; the power bank
+ *  (node 13) lies below its port. The charging cable leaves and enters the ports along their axes. */
+export const PHONE_A = 0.06
 export const BANK_A = 0.12
 export const PHONE_AXIS: Pt = [-Math.sin(PHONE_A), Math.cos(PHONE_A)]
 export const BANK_AXIS: Pt = [Math.sin(BANK_A), -Math.cos(BANK_A)]
