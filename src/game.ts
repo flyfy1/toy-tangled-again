@@ -8,6 +8,7 @@
 // only while a node is held or something animates. A `?shot=` still is the real game at a scripted moment.
 import { BANK_A, BANK_AXIS, type Crossing, type EdgeCtx, type Frame, LEVELS, type Lv, MOVE_PX, PHONE_A, PHONE_AXIS, type Pt, atEdge, clampNode, count, edgeContexts, frameOf, levelAfter, par, pathsOf, pick, roles, scramble, settle, type Role } from './model'
 import { type Sel, drawCables, drawMoving, drawOvers, drawShadows } from './cable'
+import { sound } from './sound'
 import { BEAD_X, BUD_R, BUD_STEM, LINT, PHONE, BANK, type Spr, bakeBank, bakeBud, bakeKeys, bakeLint, bakePhone, bakeTag, drawBead, drawBench, drawBoot, drawHousing, drawPlug, drawSplitter, drawStem, put } from './art'
 
 const Q = new URLSearchParams(location.search)
@@ -58,7 +59,7 @@ export interface GameApi {
   level(): Level
   moves(): number
   /** screen px of the left earbud in the solved layout (the bud bubble) and of the lint */
-  budAt(): readonly [number, number]
+  budAt(): readonly [number, number] | null
   lintAt(): readonly [number, number]
   /** while true, the pocket waits (a portal bubble is showing) */
   holdPocket(on: boolean): void
@@ -81,6 +82,11 @@ export interface Layout {
 
 export function layoutFor(W: number, H: number): Layout {
   const dpr = Math.min(window.devicePixelRatio || 1, SHOT ? 8 : 2)
+  if (SHOT === 'og') {
+    // the og card (1200 x 630): the tangle's height fills the picture, right of the title card
+    const k = H / 560
+    return { W, H, k, dpr, ox: (W / k) * 0.7 - 205, oy: -180, RW: W / k, RH: H / k }
+  }
   const k = Math.min(W / 390, H / 844, 1.6)
   const RW = W / k
   const RH = H / k
@@ -688,6 +694,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
   }
 
   function go(p: Phase) {
+    if (p === 'out') sound.pocket()
     phase = p
     phaseAt = now
   }
@@ -711,6 +718,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
           // the nodes are where the solved layout has them
           n = LEVELS[lv].n.map((q) => [q[0], q[1]])
           go('done')
+          sound.snap()
           hooks.onStraight?.()
         }
         break
@@ -744,6 +752,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
   const onDown = (e: PointerEvent) => {
     if (pointer !== -1) return
     now = performance.now()
+    sound.unlock()
     const [px, py] = toScene(e)
     if (first) {
       first = false
@@ -781,8 +790,14 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     heldFrom = [n[i][0], n[i][1]]
     grab = [n[i][0] - px, n[i][1] - py]
     countBefore = x
+    cleared = 0
+    appeared = 0
+    sound.pick()
     wake()
   }
+  /** plucks in this drag (each further clear a semitone higher) */
+  let cleared = 0
+  let appeared = 0
   const onMove = (e: PointerEvent) => {
     if (e.pointerId !== pointer || held < 0) return
     now = performance.now()
@@ -796,6 +811,8 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     }
     const nx = count(lv, n)
     if (nx !== x) {
+      if (nx < x) sound.clear(cleared++)
+      else sound.appear(appeared++)
       x = nx
       hooks.onCount?.(x, moves)
     }
@@ -818,7 +835,10 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
       n[i] = [heldFrom[0], heldFrom[1]]
       x = count(lv, n)
       hooks.onCount?.(x, moves)
-      if (role[i] === 'bud' && now - pressAt < 350) hooks.onBud?.()
+      if (role[i] === 'bud' && now - pressAt < 350) {
+        sound.leak()
+        hooks.onBud?.()
+      }
     }
     if (x === 0) solve()
     dirty = true
@@ -965,7 +985,9 @@ export function startGame(host: HTMLElement, hooks: GameHooks, opts: StartOpts):
     snapshot: () => snap ?? crop(),
     level: () => level,
     moves: () => moves,
+    /** the left earbud of the solved cable while it lies there (null once it goes for the pocket) */
     budAt: () => {
+      if (phase !== 'done' && phase !== 'glide') return null
       const b = LEVELS[lv].n[6] ?? LEVELS[lv].n[5]
       return [(b[0] + L.ox) * L.k, (b[1] - 20 + L.oy) * L.k] as const
     },
